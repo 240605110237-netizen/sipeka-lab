@@ -1,12 +1,14 @@
+import { useQueries } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { usePeriode } from '../components/PilihPeriode'
 import { input, Judul, Pesan, Tabel, Tombol } from '../components/ui'
-import { kirimJson } from '../lib/api'
+import { api, kirimJson } from '../lib/api'
 import { type Kriteria, type Saya, type Unit, useAksi, useAmbil } from '../lib/data'
 
 type Nilai = { unit_id: number; nilai: Record<string, number> }
+type Skala = { nilai: number; deskripsi: string }
 
 export default function Penilaian() {
   const { peran } = useOutletContext<Saya>()
@@ -22,6 +24,15 @@ export default function Penilaian() {
   const bisa = peran !== 'pimpinan' && !periode?.terkunci
   const labs = [...new Set(unit.map((u) => u.lab))].sort()
   const peta = new Map(nilai.data?.map((n) => [n.unit_id, n.nilai]))
+  const skala = useQueries({
+    queries: kriteria.map((k) => ({
+      queryKey: [`/kriteria/${k.id}/skala`],
+      queryFn: () => api<Skala[]>(`/kriteria/${k.id}/skala`),
+    })),
+  })
+  const petaSkala = new Map(kriteria.map((k, i) => [k.kode, skala[i]?.data ?? []]))
+  const deskripsi = (kode: string, n: number) => petaSkala.get(kode)?.find((s) => s.nilai === n)?.deskripsi ?? ''
+  const galatSkala = skala.find((s) => s.error)?.error
 
   return (
     <section>
@@ -39,19 +50,41 @@ export default function Penilaian() {
           <Tombol disabled={!namaBaru.trim()} onClick={() => buat.mutate()}>Buat periode</Tombol>
         </div>
       )}
-      <Pesan galat={nilai.error ?? isi.error ?? buat.error ?? kunci.error} />
+      <Pesan galat={nilai.error ?? isi.error ?? buat.error ?? kunci.error ?? galatSkala} />
+      <details className="mb-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+        <summary className="cursor-pointer font-medium text-brand-700">Panduan skala penilaian</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {kriteria.map((k) => (
+            <div key={k.id}>
+              <h2 className="mb-1 font-semibold">{k.kode} — {k.nama}</h2>
+              <ul className="space-y-1">
+                {(petaSkala.get(k.kode) ?? []).map((s) => (
+                  <li key={s.nilai} className="flex gap-2">
+                    <span className="w-4 shrink-0 font-medium">{s.nilai}</span>
+                    <span>{s.deskripsi}</span>
+                  </li>
+                ))}
+                {!petaSkala.get(k.kode)?.length && <li className="text-slate-500">Skala belum tersedia.</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
       <Tabel kepala={['Unit', 'Lab', ...kriteria.map((k) => k.kode)]}>
         {periode && unit.filter((u) => !lab || u.lab === lab).map((u) => (
           <tr key={u.id}>
             <td className="font-medium">{u.nama}</td><td>{u.lab}</td>
-            {kriteria.map((k) => (
-              <td key={k.kode}>
-                <select aria-label={`${k.kode} ${u.nama}`} title={k.nama} disabled={!bisa} className={`${input} w-16`} value={peta.get(u.id)?.[k.kode] ?? ''} onChange={(e) => isi.mutate({ unit: u.id, kode: k.kode, v: Number(e.target.value) })}>
-                  <option value="" disabled>-</option>
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}
-                </select>
-              </td>
-            ))}
+            {kriteria.map((k) => {
+              const n = peta.get(u.id)?.[k.kode]
+              return (
+                <td key={k.kode}>
+                  <select aria-label={`${k.kode} ${u.nama}`} title={n ? `${k.nama}: ${deskripsi(k.kode, n)}` : k.nama} disabled={!bisa} className={`${input} w-16`} value={n ?? ''} onChange={(e) => isi.mutate({ unit: u.id, kode: k.kode, v: Number(e.target.value) })}>
+                    <option value="" disabled>-</option>
+                    {[1, 2, 3, 4, 5].map((angka) => <option key={angka} title={deskripsi(k.kode, angka)}>{angka}</option>)}
+                  </select>
+                </td>
+              )
+            })}
           </tr>
         ))}
       </Tabel>
