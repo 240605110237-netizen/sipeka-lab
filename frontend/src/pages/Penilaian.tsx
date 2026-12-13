@@ -14,6 +14,7 @@ export default function Penilaian() {
   const { peran } = useOutletContext<Saya>()
   const { periode, pilih } = usePeriode()
   const [lab, setLab] = useState('')
+  const [status, setStatus] = useState('')
   const [namaBaru, setNamaBaru] = useState('')
   const kriteria = (useAmbil<Kriteria[]>('/kriteria').data ?? []).filter((k) => k.aktif)
   const unit = (useAmbil<{ data: Unit[] }>('/unit').data?.data ?? []).filter((u) => u.aktif)
@@ -24,6 +25,10 @@ export default function Penilaian() {
   const bisa = peran !== 'pimpinan' && !periode?.terkunci
   const labs = [...new Set(unit.map((u) => u.lab))].sort()
   const peta = new Map(nilai.data?.map((n) => [n.unit_id, n.nilai]))
+  const kodeAktif = kriteria.map((k) => k.kode)
+  const lengkap = (uid: number) => kodeAktif.every((kode) => typeof peta.get(uid)?.[kode] === 'number')
+  const jumlahLengkap = unit.filter((u) => lengkap(u.id)).length
+  const unitTampil = unit.filter((u) => (!lab || u.lab === lab) && (status !== 'belum' || !lengkap(u.id)))
   const skala = useQueries({
     queries: kriteria.map((k) => ({
       queryKey: [`/kriteria/${k.id}/skala`],
@@ -42,6 +47,10 @@ export default function Penilaian() {
           <option value="">Semua lab</option>
           {labs.map((l) => <option key={l}>{l}</option>)}
         </select>
+        <select aria-label="Status penilaian" className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Semua unit</option>
+          <option value="belum">Belum lengkap</option>
+        </select>
         {peran === 'admin' && periode && !periode.terkunci && <Tombol jenis="sekunder" onClick={() => confirm('Kunci periode? Nilai tidak bisa diubah lagi.') && kunci.mutate()}>Kunci periode</Tombol>}
       </Judul>
       {peran === 'admin' && (
@@ -51,6 +60,7 @@ export default function Penilaian() {
         </div>
       )}
       <Pesan galat={nilai.error ?? isi.error ?? buat.error ?? kunci.error ?? galatSkala} />
+      {periode && <p className="mb-2 text-sm text-slate-600">Sudah dinilai lengkap: {jumlahLengkap} dari {unit.length} unit. {status === 'belum' && `Menampilkan ${unitTampil.length} unit belum lengkap.`}</p>}
       <details className="mb-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">
         <summary className="cursor-pointer font-medium text-brand-700">Panduan skala penilaian</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -71,7 +81,7 @@ export default function Penilaian() {
         </div>
       </details>
       <Tabel kepala={['Unit', 'Lab', ...kriteria.map((k) => k.kode)]}>
-        {periode && unit.filter((u) => !lab || u.lab === lab).map((u) => (
+        {periode && unitTampil.map((u) => (
           <tr key={u.id}>
             <td className="font-medium">{u.nama}</td><td>{u.lab}</td>
             {kriteria.map((k) => {
